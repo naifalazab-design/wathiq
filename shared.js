@@ -13,8 +13,9 @@ const DOCS={
 const natOf=id=>/^1\d{9}$/.test(id)?"sa":/^2\d{9}$/.test(id)?"ex":"";
 const needDocs=(nat,marital)=>nat==="ex"?["id_ex","address"]:nat==="sa"?(marital==="married"?["id_sa","address","family"]:marital==="single"?["id_sa","address"]:[]):[];
 const digits=s=>String(s||"").replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/\D/g,"");
-const statusOf=r=>{const n=needDocs(r.nat,r.marital);if(n.some(k=>r.docs[k]?.status==="rejected"))return"rejected";return n.every(k=>r.docs[k]?.status==="approved")?"approved":"review"};
-const STATUS={approved:["مكتمل ومعتمد","Approved","ok"],review:["بانتظار المراجعة","Under review","wait"],rejected:["مطلوب إعادة رفع","Re-upload needed","no"]};
+const statusOf=r=>{const n=needDocs(r.nat,r.marital);return n.some(k=>r.docs[k]?.status==="rejected")?"rejected":"approved"};
+// Every request was checked by the server before it arrived, so it is complete unless the owner asks for a new upload.
+const STATUS={approved:["مكتمل","Complete","ok"],rejected:["مطلوب إعادة رفع","Re-upload needed","no"]};
 const $=s=>document.querySelector(s);
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p)){if(a==="on")for(const[n,f]of Object.entries(v))e.addEventListener(n,f);else if(a in e&&a!=="list")e[a]=v;else if(v!=null)e.setAttribute(a,v)}e.append(...k.flat().filter(x=>x!=null));return e};
 const enc=new TextEncoder();
@@ -70,19 +71,20 @@ const familyText=r=>{const f=familyOf(r);return f?["رب الأسرة",f.wives?`
 // The official name on the ID or Iqama is the one used everywhere.
 const nameOf=r=>rd(r,"id").name_ar||rd(r,"id").name_en||r.name;
 // Things management should look at before approving
-function flags(r){const o=[],i=rd(r,"id"),w=rd(r,"address"),f=rd(r,"family");for(const k of needDocs(r.nat,r.marital)){const miss=READ[kindOf(k)].filter(([x])=>!String(r.docs[k].data?.[x]||"").trim()).map(x=>x[1]);if(miss.length)o.push(`ناقص من ${DOCS[k].ar}: ${miss.join("، ")}`)}
+function flags(r){return[...(r.listNote?[r.listNote]:[]),...ownFlags(r)]}
+function ownFlags(r){const o=[],i=rd(r,"id"),w=rd(r,"address"),f=rd(r,"family");for(const k of needDocs(r.nat,r.marital)){const miss=READ[kindOf(k)].filter(([x])=>!String(r.docs[k].data?.[x]||"").trim()).map(x=>x[1]);if(miss.length)o.push(`ناقص من ${DOCS[k].ar}: ${miss.join("، ")}`)}
   if(r.name&&(i.name_ar||i.name_en)&&!matchesId(r.name,i))o.push(`الاسم اللي كتبه الموظف يختلف عن الهوية: ${r.name}`);
   if(i.id_expiry&&/^\d{4}-\d\d-\d\d$/.test(i.id_expiry)&&i.id_expiry<new Date().toISOString().slice(0,10))o.push("الهوية منتهية");
   if(w.holder_id&&linkProblem("address",w,{...i,id_number:r.idno}))o.push("إثبات العنوان ما يطابق الهوية");
   if(f.head_id&&linkProblem("family",f,{...i,id_number:r.idno}))o.push("سجل الأسرة ما يطابق الهوية");if(r.marital==="married"&&!f.members?.length)o.push("ما فيه أفراد أسرة مسجلين");return o}
-function workbook(rows){const ST={approved:["معتمد",2],review:["بانتظار المراجعة",3],rejected:["إعادة رفع",4]};
+function workbook(rows){const ST={approved:["مكتمل",2],rejected:["إعادة رفع",4]};
   const pick=(r,kind)=>{const k=needDocs(r.nat,r.marital).find(x=>kindOf(x)===kind);if(!k)return"غير مطلوب";const s=ST[r.docs[k].status];return{v:s[0],s:s[1]}};
   const h=(l,p="")=>l.map(([,a,e])=>`${p}${a}\n${e}`);
   const head=["الرقم الوظيفي\nEmployee No.","الاسم بالعربي\nArabic name","الاسم بالإنجليزي\nEnglish name","الجوال\nMobile",...h(READ.id.slice(2)),"الحالة الاجتماعية\nMarital Status",...h(READ.address),"عدد أفراد الأسرة (مع رب الأسرة)\nFamily Size (incl. head)","الزوجات\nWives","الأبناء والبنات\nChildren","الهوية\nID","العنوان الوطني\nNational Address","سجل الأسرة\nFamily Register","حالة الطلب\nStatus","ملاحظات\nNotes","الرقم المرجعي\nReference","تاريخ الإرسال\nSubmitted"];
-  const body=rows.map(r=>{const s=statusOf(r),i=rd(r,"id"),a=rd(r,"address");return[r.empno,i.name_ar||"",i.name_en||"",r.phone,...READ.id.slice(2).map(([x])=>i[x]||""),maritalOf(r),...READ.address.map(([x])=>a[x]||""),...(r.nat==="sa"&&r.marital==="married"?[familyOf(r)?.total??"",familyOf(r)?.wives??"",familyOf(r)?.kids??""]:["غير مطلوب","غير مطلوب","غير مطلوب"]),pick(r,"id"),pick(r,"address"),pick(r,"family"),{v:STATUS[s][0],s:{approved:2,review:3,rejected:4}[s]},[...needDocs(r.nat,r.marital).filter(k=>r.docs[k].status==="rejected").map(k=>`${DOCS[k].ar}: ${r.docs[k].reason}`),...flags(r)].join(" | "),r.ref,r.at.slice(0,10)]});
+  const body=rows.map(r=>{const s=statusOf(r),i=rd(r,"id"),a=rd(r,"address");return[r.empno,i.name_ar||"",i.name_en||"",r.phone,...READ.id.slice(2).map(([x])=>i[x]||""),maritalOf(r),...READ.address.map(([x])=>a[x]||""),...(r.nat==="sa"&&r.marital==="married"?[familyOf(r)?.total??"",familyOf(r)?.wives??"",familyOf(r)?.kids??""]:["غير مطلوب","غير مطلوب","غير مطلوب"]),pick(r,"id"),pick(r,"address"),pick(r,"family"),{v:STATUS[s][0],s:{approved:2,rejected:4}[s]},[...needDocs(r.nat,r.marital).filter(k=>r.docs[k].status==="rejected").map(k=>`${DOCS[k].ar}: ${r.docs[k].reason}`),...flags(r)].join(" | "),r.ref,r.at.slice(0,10)]});
   const fam=[["الرقم الوظيفي\nEmployee No.","اسم الموظف\nEmployee",...h(MEMBER)],...rows.flatMap(r=>(rd(r,"family").members||[]).map(m=>[r.empno,nameOf(r),...MEMBER.map(([x])=>m[x]||"")]))];
-  const by={};for(const r of rows)(by[rd(r,"address").city||"غير محدد"]??=[]).push(r);const cnt=(l,s)=>l.filter(r=>statusOf(r)===s).length,sum=(n,l)=>[n,l.length,cnt(l,"approved"),cnt(l,"review"),cnt(l,"rejected")];
-  return xlsx([{name:"الموظفين",widths:head.map((x,i)=>i===1||i===2?28:x.startsWith("ملاحظات")?55:17),rows:[head,...body]},{name:"أفراد الأسرة",widths:[16,28,28,16,16,16],rows:fam},{name:"ملخص المدن",widths:[18,14,14,18,16],rows:[["المدينة","الإجمالي","مكتمل","بانتظار المراجعة","إعادة رفع"],...Object.entries(by).map(([k,l])=>sum(k,l)),sum("الشركة كاملة",rows)]}])}
+  const by={};for(const r of rows)(by[rd(r,"address").city||"غير محدد"]??=[]).push(r);const cnt=(l,s)=>l.filter(r=>statusOf(r)===s).length,sum=(n,l)=>[n,l.length,cnt(l,"approved"),cnt(l,"rejected")];
+  return xlsx([{name:"الموظفين",widths:head.map((x,i)=>i===1||i===2?28:x.startsWith("ملاحظات")?55:17),rows:[head,...body]},{name:"أفراد الأسرة",widths:[16,28,28,16,16,16],rows:fam},{name:"ملخص المدن",widths:[18,14,14,16],rows:[["المدينة","الإجمالي","مكتمل","إعادة رفع"],...Object.entries(by).map(([k,l])=>sum(k,l)),sum("الشركة كاملة",rows)]}])}
 // ---- PDF: each A4 page is drawn on a canvas (so Arabic is shaped correctly) and stored as a picture
 const PW=1240,PH=1754;let logoP;
 const logo=()=>logoP??=new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ok(null);i.src="logo.png"});
