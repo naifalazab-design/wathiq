@@ -71,6 +71,7 @@ const familyText=r=>{const f=familyOf(r);return f?["رب الأسرة",f.wives?`
 const nameOf=r=>rd(r,"id").name_ar||rd(r,"id").name_en||r.name;
 // Things management should look at before approving
 function flags(r){const o=[],i=rd(r,"id"),w=rd(r,"address"),f=rd(r,"family");for(const k of needDocs(r.nat,r.marital)){const miss=READ[kindOf(k)].filter(([x])=>!String(r.docs[k].data?.[x]||"").trim()).map(x=>x[1]);if(miss.length)o.push(`ناقص من ${DOCS[k].ar}: ${miss.join("، ")}`)}
+  if(r.name&&(i.name_ar||i.name_en)&&!matchesId(r.name,i))o.push(`الاسم اللي كتبه الموظف يختلف عن الهوية: ${r.name}`);
   if(i.id_expiry&&/^\d{4}-\d\d-\d\d$/.test(i.id_expiry)&&i.id_expiry<new Date().toISOString().slice(0,10))o.push("الهوية منتهية");
   if(w.holder_id&&linkProblem("address",w,{...i,id_number:r.idno}))o.push("إثبات العنوان ما يطابق الهوية");
   if(f.head_id&&linkProblem("family",f,{...i,id_number:r.idno}))o.push("سجل الأسرة ما يطابق الهوية");if(r.marital==="married"&&!f.members?.length)o.push("ما فيه أفراد أسرة مسجلين");return o}
